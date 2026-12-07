@@ -179,7 +179,8 @@ Ese clic hace lo siguiente:
 
 ## Paso 9. Exportar Unity hacia Flutter
 
-1. En Unity: menú **Flutter → Export Android (Debug)**.
+1. En Unity: menú **JOVA → 2. Exportar a Flutter (Android)**.
+   - **No uses "Flutter → Export Android"** directamente. El menú JOVA hace esa misma exportación y además corrige el `build.gradle` generado para que compile con Gradle 9, la versión que usa Flutter. Sin esa corrección, `flutter run` falla con errores como `Could not find method BuildIl2Cpp()`, `NDK is not installed` o `-ignorewarnings`.
 2. La primera vez Unity cambia la plataforma a Android y compila todo, así que **puede tardar de 5 a 15 minutos**. No cierres Unity.
 3. Al terminar, la Console dice algo como `-- Android Build: SUCCESSFUL --`.
 
