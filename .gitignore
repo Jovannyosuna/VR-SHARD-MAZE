@@ -67,3 +67,6 @@ unity/*/*.apk
 # Llaves de firma
 *.jks
 *.keystore
+unity/*/Capturas/
+android/build/
+unity/*/.vscode/
