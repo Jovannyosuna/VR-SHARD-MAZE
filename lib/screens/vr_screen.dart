@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_unity_widget/flutter_unity_widget.dart';
 
 import '../vr/vr_bridge.dart';
 
-/// Pantalla contenedora de la escena VR.
-/// Flutter solo muestra el UnityWidget y los botones; todo lo 3D lo hace Unity.
+/// Pantalla del nivel 1. Flutter muestra la interfaz (marcador, mensajes y
+/// botones); todo lo 3D (laberinto, guardianes, cámara) lo hace Unity.
 class VrScreen extends StatefulWidget {
   const VrScreen({super.key});
 
@@ -16,18 +18,27 @@ class VrScreen extends StatefulWidget {
 class _VrScreenState extends State<VrScreen> {
   VrBridge? _bridge;
   bool _unityReady = false;
-  bool _stereo = true;
+  bool _stereo = false;
+  bool _aerial = false;
+  bool _muted = false;
+
+  int _rimoras = 0;
+  int _total = 0;
+  int _points = 0;
+  String? _banner;
+  Color _bannerColor = const Color(0xFFC8FF00);
+  Timer? _bannerTimer;
 
   @override
   void initState() {
     super.initState();
-    // El visor necesita la pantalla horizontal y sin barras del sistema.
     SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   @override
   void dispose() {
+    _bannerTimer?.cancel();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -35,30 +46,62 @@ class _VrScreenState extends State<VrScreen> {
 
   void _onUnityCreated(UnityWidgetController controller) {
     _bridge = VrBridge(controller);
-    // Si se vuelve a entrar a esta pantalla, Unity sigue vivo pero en pausa.
     controller.resume();
+    _bridge!.requestScore();
   }
 
   void _onUnityMessage(dynamic raw) {
-    final message = VrBridge.decode(raw);
-    if (message == null) return;
-    debugPrint('[Unity -> Flutter] $message');
+    final m = VrBridge.decode(raw);
+    if (m == null) return;
 
-    if (message['type'] == 'engine_ready') {
-      setState(() => _unityReady = true);
-      if (message['gyro'] == false && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Este teléfono no tiene giroscopio: la vista no girará.'),
-          ),
-        );
-      }
+    switch (m['type']) {
+      case 'engine_ready':
+        setState(() => _unityReady = true);
+        _showBanner('Izquierda: caminar  ·  Derecha: mirar', const Color(0xFFFFFFFF));
+      case 'score':
+        setState(() {
+          _unityReady = true;
+          _rimoras = (m['rimoras'] as num?)?.toInt() ?? 0;
+          _total = (m['total'] as num?)?.toInt() ?? 0;
+          _points = (m['points'] as num?)?.toInt() ?? 0;
+        });
+      case 'caught':
+        _showBanner('¡Te atrapó ${m['by']}!', const Color(0xFFFF4081));
+      case 'game_event':
+        if (m['event'] == 'mydra') {
+          _showBanner('¡Mydra! Los guardianes huyen', const Color(0xFF7FE9FF));
+        } else if (m['event'] == 'guardian_eaten') {
+          _showBanner('¡Atrapaste a ${m['by']}!', const Color(0xFFC8FF00));
+        }
+      case 'level_complete':
+        _showBanner('¡Nivel completado! ${m['points']} puntos', const Color(0xFFC8FF00));
     }
+  }
+
+  void _showBanner(String text, Color color) {
+    _bannerTimer?.cancel();
+    setState(() {
+      _banner = text;
+      _bannerColor = color;
+    });
+    _bannerTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _banner = null);
+    });
   }
 
   void _toggleStereo() {
     setState(() => _stereo = !_stereo);
     _bridge?.setStereo(_stereo);
+  }
+
+  void _toggleView() {
+    setState(() => _aerial = !_aerial);
+    _bridge?.setAerialView(_aerial);
+  }
+
+  void _toggleMute() {
+    setState(() => _muted = !_muted);
+    _bridge?.setMuted(_muted);
   }
 
   @override
@@ -72,31 +115,110 @@ class _VrScreenState extends State<VrScreen> {
             onUnityMessage: _onUnityMessage,
             fullscreen: true,
           ),
-          if (!_unityReady)
-            const Center(child: CircularProgressIndicator()),
-          // Botones pequeños en la esquina (no estorban dentro del visor).
+          if (!_unityReady) const Center(child: CircularProgressIndicator()),
+
+          // Botones (esquina superior izquierda).
           Positioned(
             top: 8,
             left: 8,
             child: Row(
               children: [
+                _CornerButton(Icons.close, 'Salir', () => Navigator.of(context).pop()),
+                _CornerButton(Icons.refresh, 'Reiniciar nivel', () => _bridge?.restart()),
                 _CornerButton(
-                  icon: Icons.close,
-                  tooltip: 'Salir',
-                  onPressed: () => Navigator.of(context).pop(),
+                  _aerial ? Icons.person : Icons.map,
+                  _aerial ? 'Ver como Vance' : 'Ver desde arriba',
+                  _toggleView,
                 ),
                 _CornerButton(
-                  icon: Icons.center_focus_strong,
-                  tooltip: 'Recentrar',
-                  onPressed: () => _bridge?.recenter(),
+                  _stereo ? Icons.crop_landscape : Icons.vrpano,
+                  _stereo ? 'Ver sin visor' : 'Ver con visor',
+                  _toggleStereo,
                 ),
                 _CornerButton(
-                  icon: _stereo ? Icons.vrpano : Icons.crop_landscape,
-                  tooltip: _stereo ? 'Ver sin visor' : 'Ver con visor',
-                  onPressed: _toggleStereo,
+                  _muted ? Icons.volume_off : Icons.volume_up,
+                  _muted ? 'Activar sonido' : 'Silenciar',
+                  _toggleMute,
                 ),
               ],
             ),
+          ),
+
+          // Marcador (esquina superior derecha). No intercepta toques.
+          Positioned(
+            top: 14,
+            right: 16,
+            child: IgnorePointer(
+              child: _Hud(rimoras: _rimoras, total: _total, points: _points),
+            ),
+          ),
+
+          // Mensajes del juego.
+          if (_banner != null)
+            Positioned(
+              top: 64,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC07051A),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: _bannerColor.withValues(alpha: 0.7)),
+                    ),
+                    child: Text(
+                      _banner!,
+                      style: TextStyle(color: _bannerColor, fontSize: 16, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Guía del joystick (solo dibujo; los toques los recibe Unity).
+          if (!_stereo)
+            const Positioned(
+              left: 40,
+              bottom: 30,
+              child: IgnorePointer(child: _JoystickHint()),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Hud extends StatelessWidget {
+  const _Hud({required this.rimoras, required this.total, required this.points});
+
+  final int rimoras;
+  final int total;
+  final int points;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xAA07051A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x668B5CFF)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.diamond, color: Color(0xFF7FE9FF), size: 18),
+          const SizedBox(width: 6),
+          Text(
+            '$rimoras / $total',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
+          ),
+          const SizedBox(width: 14),
+          Text(
+            '$points pts',
+            style: const TextStyle(color: Color(0xFFC8FF00), fontWeight: FontWeight.w800, fontSize: 15),
           ),
         ],
       ),
@@ -104,12 +226,26 @@ class _VrScreenState extends State<VrScreen> {
   }
 }
 
+class _JoystickHint extends StatelessWidget {
+  const _JoystickHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 110,
+      height: 110,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white24, width: 2),
+        color: Colors.white.withValues(alpha: 0.04),
+      ),
+      child: const Icon(Icons.open_with, color: Colors.white30, size: 36),
+    );
+  }
+}
+
 class _CornerButton extends StatelessWidget {
-  const _CornerButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
+  const _CornerButton(this.icon, this.tooltip, this.onPressed);
 
   final IconData icon;
   final String tooltip;
@@ -118,7 +254,7 @@ class _CornerButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      icon: Icon(icon, color: Colors.white54),
+      icon: Icon(icon, color: Colors.white70),
       tooltip: tooltip,
       onPressed: onPressed,
     );

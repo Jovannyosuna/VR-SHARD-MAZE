@@ -1,11 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_unity_widget/flutter_unity_widget.dart';
-
-/// Puente Flutter <-> Unity.
-///
-/// Flutter -> Unity: postMessage('FlutterBridge', 'OnFlutterMessage', json)
-/// Unity -> Flutter: llega por el callback onUnityMessage del UnityWidget.
 /// Todos los mensajes son JSON con un campo "type".
 class VrBridge {
   VrBridge(this._controller);
@@ -22,6 +17,16 @@ class VrBridge {
   void recenter() => send({'type': 'recenter'});
 
   void setStereo(bool stereo) => send({'type': 'set_stereo', 'stereo': stereo});
+
+  /// true = vista aérea del laberinto, false = primera persona (ojos de Vance).
+  void setAerialView(bool aerial) =>
+      send({'type': 'set_view', 'view': aerial ? 'aerial' : 'first'});
+
+  void restart() => send({'type': 'restart'});
+
+  void setMuted(bool muted) => send({'type': 'set_muted', 'muted': muted});
+
+  void requestScore() => send({'type': 'request_score'});
 
   /// Convierte el mensaje que llega de Unity en un mapa.
   /// Devuelve null si no es JSON válido.
