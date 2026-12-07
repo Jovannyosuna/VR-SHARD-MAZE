@@ -18,7 +18,9 @@ public class FlutterBridge : MonoBehaviour
     class Command
     {
         public string type;
-        public bool stereo = true;
+        public bool stereo;
+        public bool muted;
+        public string view;   // "aerial" o "first"
     }
 
     void Start()
@@ -49,11 +51,26 @@ public class FlutterBridge : MonoBehaviour
             case "set_stereo":
                 if (head != null) head.SetStereo(cmd.stereo);
                 break;
+            case "set_view":
+                if (head != null)
+                    head.SetMode(cmd.view == "aerial" ? VRHeadRig.ViewMode.Aerial : VRHeadRig.ViewMode.FirstPerson);
+                break;
+            case "restart":
+                if (GameSession.Instance != null) GameSession.Instance.Restart();
+                break;
+            case "set_muted":
+                if (GameSession.Instance != null) GameSession.Instance.SetMuted(cmd.muted);
+                break;
             case "pause":
                 Time.timeScale = 0f;
+                AudioListener.pause = true;
                 break;
             case "resume":
                 Time.timeScale = 1f;
+                AudioListener.pause = false;
+                break;
+            case "request_score":
+                if (GameSession.Instance != null) GameSession.Instance.SendScore();
                 break;
             default:
                 Debug.LogWarning("Tipo de mensaje desconocido: " + cmd.type);
